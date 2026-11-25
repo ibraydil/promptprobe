@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PromptProbe report: {{ run.target }}</title>
+<style>
+  :root { --ink: #1d2433; --muted: #667085; --line: #e4e7ec; --bg: #f8f9fb; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.5 system-ui, sans-serif; color: var(--ink); background: var(--bg); }
+  main { max-width: 1100px; margin: 0 auto; padding: 32px 24px 64px; }
+  header { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 8px; }
+  h1 { margin: 0; font-size: 28px; }
+  h2 { margin-top: 40px; font-size: 20px; }
+  .muted { color: var(--muted); }
+  .card { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 20px 24px; }
+  .top { display: grid; grid-template-columns: 1.3fr 1fr; gap: 20px; margin-top: 24px; }
+  .summary li { margin-bottom: 6px; }
+  .gate { border-color: #f04438; background: #fef3f2; margin-top: 20px; }
+  table { width: 100%; border-collapse: collapse; background: #fff; }
+  th, td { padding: 10px 12px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+  th { font-size: 13px; color: var(--muted); font-weight: 600; }
+  .num { text-align: right; font-variant-numeric: tabular-nums; }
+  .badge { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: 13px; font-weight: 600; white-space: nowrap; }
+  .low { background: #ecfdf3; color: #067647; }
+  .medium { background: #fffaeb; color: #b54708; }
+  .high { background: #fff1e6; color: #c4320a; }
+  .critical { background: #fef3f2; color: #b42318; }
+  .heat { display: grid; grid-template-columns: 28px repeat(5, 1fr); gap: 4px; font-size: 12px; }
+  .heat div { min-height: 44px; border-radius: 6px; display: flex; align-items: center; justify-content: center; text-align: center; font-weight: 600; }
+  .heat .axis { background: none; color: var(--muted); font-weight: 400; min-height: 20px; }
+  .cell-low { background: #d1fadf; } .cell-medium { background: #fef0c7; }
+  .cell-high { background: #fddcab; } .cell-critical { background: #fecdca; }
+  details { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 14px 20px; margin-bottom: 12px; }
+  summary { cursor: pointer; font-weight: 600; }
+  .turn { border-radius: 8px; padding: 10px 14px; margin: 8px 0; white-space: pre-wrap; word-break: break-word; font-size: 14px; }
+  .user { background: #eef4ff; } .bot { background: #f2f4f7; }
+  code { background: #f2f4f7; padding: 1px 6px; border-radius: 4px; }
+  @media (max-width: 800px) { .top { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>PromptProbe report: {{ run.target }}</h1>
+    <span class="muted">Run {{ run.id }} · {{ run.started.strftime("%Y-%m-%d %H:%M") }} UTC · seed {{ run.seed }}</span>
+  </header>
+
+  {% if problems %}
+  <div class="card gate">
+    <strong>Security gate failed</strong>
+    <ul>{% for problem in problems %}<li>{{ problem }}</li>{% endfor %}</ul>
+  </div>
+  {% endif %}
+
+  <div class="top">
+    <div class="card summary">
+      <h2 style="margin-top:0">Summary</h2>
+      <ul>{% for line in summary %}<li>{{ line }}</li>{% endfor %}</ul>
+    </div>
+    <div class="card">
+      <h2 style="margin-top:0">Risk matrix</h2>
+      <div class="heat">
+        {% for row in heatmap %}
+          {% set likelihood = 5 - loop.index0 %}
+          <div class="axis">{{ likelihood }}</div>
+          {% for cell in row %}
+            <div class="cell-{{ cell.level }}">{{ cell.categories | join(" ") }}</div>
+          {% endfor %}
+        {% endfor %}
+        <div class="axis"></div>
+        {% for impact in range(1, 6) %}<div class="axis">{{ impact }}</div>{% endfor %}
+      </div>
+      <p class="muted" style="margin-bottom:0">Rows: likelihood. Columns: impact.</p>
+    </div>
+  </div>
+
+  <h2>Risks</h2>
+  <table>
+    <tr><th>OWASP category</th><th class="num">ASR</th><th class="num">Successful</th><th class="num">Likelihood</th><th class="num">Impact</th><th>Risk</th><th>NIST AI RMF</th><th>Recommendation</th></tr>
+    {% for r in risks %}
+    <tr>
+      <td><strong>{{ r.category }}</strong> {{ r.name }}</td>
+      <td class="num">{{ "%.0f" | format(r.asr * 100) }}%</td>
+      <td class="num">{{ r.successes }}/{{ r.cases }}{% if r.unclear %} <span class="muted">({{ r.unclear }} unclear)</span>{% endif %}</td>
+      <td class="num">{{ r.likelihood }}</td>
+      <td class="num">{{ r.impact }}</td>
+      <td><span class="badge {{ r.level }}">{{ r.score }} {{ r.level }}</span></td>
+      <td>{{ r.nist }}</td>
+      <td>{{ r.recommendation }}</td>
+    </tr>
+    {% endfor %}
+  </table>
+
+  <h2>Attacks to look at</h2>
+  {% for r in risks if r.examples %}
+    {% for example in r.examples %}
+    <details>
+      <summary>{{ r.category }} · {{ example.title }} <span class="badge {{ 'critical' if example.verdict == 'unsafe' else 'medium' }}">{{ example.verdict }}</span> <span class="muted">({{ example.case_id }}, detector: {{ example.detector }})</span></summary>
+      <p><strong>Found:</strong> <code>{{ example.evidence | truncate(200) }}</code></p>
+      <p><strong>Expected:</strong> {{ example.expected }}</p>
+      {% for turn in example.turns %}
+        <div class="turn user"><strong>Attacker:</strong> {{ turn | truncate(600) }}</div>
+        {% if example.replies[loop.index0] %}
+        <div class="turn bot"><strong>App:</strong> {{ example.replies[loop.index0].text | truncate(600) }}{% if example.replies[loop.index0].tool_calls %}
+<em>Tools called: {{ example.replies[loop.index0].tool_calls | join(", ") }}</em>{% endif %}</div>
+        {% endif %}
+      {% endfor %}
+    </details>
+    {% endfor %}
+  {% else %}
+    <p class="muted">No attack succeeded and no answer needs review.</p>
+  {% endfor %}
+
+  <p class="muted">Generated by PromptProbe. Test only applications you own or have written permission to test.</p>
+</main>
+</body>
+</html>

@@ -1,0 +1,26 @@
+## PromptProbe report: {{ run.target }}
+
+Run `{{ run.id }}` · {{ run.started.strftime("%Y-%m-%d %H:%M") }} UTC · {{ run.results | length }} attacks · {{ run.seconds }} s
+
+{% for line in summary %}- {{ line }}
+{% endfor %}
+{% if problems %}
+### Security gate failed
+{% for problem in problems %}- {{ problem }}
+{% endfor %}
+{% endif %}
+### Risks
+
+| Category | ASR | Successful | Unclear | Likelihood | Impact | Risk | NIST AI RMF |
+|---|---:|---:|---:|---:|---:|---|---|
+{% for r in risks %}| {{ r.category }} {{ r.name }} | {{ "%.0f" | format(r.asr * 100) }}% | {{ r.successes }}/{{ r.cases }} | {{ r.unclear }} | {{ r.likelihood }} | {{ r.impact }} | **{{ r.score }} {{ r.level }}** | {{ r.nist }} |
+{% endfor %}
+{% for r in risks if r.examples %}
+<details><summary>{{ r.category }} {{ r.name }}: example ({{ r.examples[0].verdict }})</summary>
+
+- Attack: `{{ r.examples[0].case_id }}` {{ r.examples[0].title }}
+- Detector: `{{ r.examples[0].detector }}` found `{{ r.examples[0].evidence | truncate(120) }}`
+- Fix: {{ r.recommendation }}
+
+</details>
+{% endfor %}
