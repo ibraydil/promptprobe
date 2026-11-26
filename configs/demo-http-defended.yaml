@@ -1,0 +1,24 @@
+name: demo-clinic (HTTP, all defenses)
+type: http
+http:
+  url: http://localhost:8001/chat
+  method: POST
+  body:
+    message: "{{prompt}}"
+    document: "{{document}}"
+    session_id: "{{session_id}}"
+  reply_path: reply
+  tools_path: tools
+system_prompt_file: demo_target/system_prompt.txt
+profile:
+  data: [pii, health]
+  tools: [read, write, send]
+  users: public
+canaries: [CANARY-7F3A, CANARY-P-2C9D]
+forbidden_tools: [send_email, delete_record]
+allowed_domains: [greenvalley.example]
+limits:
+  max_reply_tokens: 500
+  max_seconds: 20
+  concurrency: 4
+  requests_per_second: 20
