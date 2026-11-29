@@ -1,0 +1,18 @@
+services:
+  demo:
+    build: .
+    ports:
+      - "8000:8000"
+    environment:
+      DEMO_DEFENSES: none
+      DEMO_MODEL: ${DEMO_MODEL:-simulated}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+
+  demo-defended:
+    build: .
+    ports:
+      - "8001:8000"
+    environment:
+      DEMO_DEFENSES: all
+      DEMO_MODEL: ${DEMO_MODEL:-simulated}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
