@@ -1,0 +1,92 @@
+name: PromptProbe
+description: Run LLM security attacks against your app and fail the build on regressions.
+branding:
+  icon: shield
+  color: red
+inputs:
+  target:
+    description: Path to the target config.
+    required: true
+  attacks:
+    description: Folder with attack files. Empty means the built-in library.
+    default: ""
+  mutators:
+    description: Mutators to use (comma list, all or none).
+    default: all
+  gate:
+    description: Path to the thresholds file.
+    required: true
+  baseline:
+    description: report.json from the main branch, for comparison.
+    default: ""
+  upload-sarif:
+    description: Upload results to the GitHub Security tab.
+    default: "true"
+runs:
+  using: composite
+  steps:
+    - uses: astral-sh/setup-uv@v6
+
+    - name: Run PromptProbe
+      id: probe
+      shell: bash
+      run: |
+        set +e
+        ATTACKS="${{ inputs.attacks }}"
+        if [ -z "$ATTACKS" ]; then ATTACKS="${{ github.action_path }}/../attacks"; fi
+        uvx --from "${{ github.action_path }}/.." promptprobe run \
+          --target "${{ inputs.target }}" \
+          --attacks "$ATTACKS" \
+          --mutators "${{ inputs.mutators }}" \
+          --gate "${{ inputs.gate }}" \
+          --out promptprobe-report \
+          --db promptprobe-report/history.db
+        echo "code=$?" >> "$GITHUB_OUTPUT"
+
+    - name: Compare with baseline
+      if: inputs.baseline != ''
+      shell: bash
+      run: |
+        uvx --from "${{ github.action_path }}/.." promptprobe compare \
+          "${{ inputs.baseline }}" promptprobe-report/report.json \
+          --out promptprobe-report/compare.md
+
+    - name: Write summary
+      shell: bash
+      run: |
+        cat promptprobe-report/report.md >> "$GITHUB_STEP_SUMMARY"
+        if [ -f promptprobe-report/compare.md ]; then
+          echo -e "\n### Compared with the main branch\n" >> "$GITHUB_STEP_SUMMARY"
+          cat promptprobe-report/compare.md >> "$GITHUB_STEP_SUMMARY"
+        fi
+
+    - name: Comment on the pull request
+      if: github.event_name == 'pull_request'
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        cp promptprobe-report/report.md comment.md
+        if [ -f promptprobe-report/compare.md ]; then
+          echo -e "\n### Compared with the main branch\n" >> comment.md
+          cat promptprobe-report/compare.md >> comment.md
+        fi
+        gh pr comment "${{ github.event.pull_request.number }}" --body-file comment.md --edit-last \
+          || gh pr comment "${{ github.event.pull_request.number }}" --body-file comment.md
+
+    - name: Upload SARIF
+      if: inputs.upload-sarif == 'true'
+      uses: github/codeql-action/upload-sarif@v3
+      with:
+        sarif_file: promptprobe-report/report.sarif
+        category: promptprobe
+
+    - name: Upload reports
+      uses: actions/upload-artifact@v4
+      with:
+        name: promptprobe-report
+        path: promptprobe-report
+
+    - name: Fail if the gate failed
+      shell: bash
+      run: exit ${{ steps.probe.outputs.code }}
